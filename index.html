@@ -69,7 +69,6 @@ main{padding:14px 16px 90px}
 .rayon{display:flex;gap:8px;margin-top:10px;align-items:center}.rayon input{flex:1;font-size:16px;padding:10px;border:2px solid #15171c;border-radius:12px;background:#fff;color:#15171c}.rayon button{min-height:44px}
 .rv{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:7px;width:100%;text-align:left;display:block;color:inherit;font-weight:400}
 .rv .t{display:flex;justify-content:space-between;gap:8px;font-weight:600}.rv .bar{background:var(--line);margin-top:6px}.rv .bar i{background:var(--ok)}
-.plan{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;margin-bottom:10px}.plan svg{width:100%;height:auto;display:block}.plan g{cursor:pointer}.plan text{font:600 2.4px system-ui,sans-serif;fill:#15171c;text-anchor:middle;pointer-events:none}.plan text.c{font-weight:400;font-size:2.1px}.plan rect.sel{stroke:#2f6fed;stroke-width:.8}
 .legend{display:flex;gap:12px;font-size:12px;color:var(--mut);margin:4px 2px 0;flex-wrap:wrap}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 #report{display:none}
 @media print{body>*:not(#report){display:none!important}#report{display:block;color:#000;background:#fff;font:11px/1.35 system-ui,sans-serif}#report h1{font-size:18px;margin:0 0 2px}#report h2{font-size:13px;margin:14px 0 4px;border-bottom:1px solid #000}#report table{width:100%;border-collapse:collapse}#report td,#report th{border-bottom:1px solid #ccc;padding:2px 4px;text-align:left}#report td.n,#report th.n{text-align:right;white-space:nowrap}#report tr{break-inside:avoid}body{background:#fff}}
@@ -212,12 +211,9 @@ function renderRayons(){
   const groups=new Map();items.forEach(x=>{const k=(x.empl||'').trim()||'Sans rayon';if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x)});
   const all=rayonsList();const keys=[...all.filter(r=>groups.has(r)||ORDER.includes(r)),...(groups.has('Sans rayon')?['Sans rayon']:[])];
   const st=k=>{const g=groups.get(k)||[];const c=g.filter(x=>x.compte!=null).length;return{n:g.length,c}};
-  const col=k=>{const {n,c}=st(k);return !c?'#e3e3de':c>=n?'#7fd3a3':'#ffd23f'};
-  const plan=`<div class="plan"><svg viewBox="0 0 100 75" role="img" aria-label="Plan du magasin"><rect x="1" y="1" width="98" height="62" fill="none" stroke="#9aa1ad" stroke-width=".4"/>${PLAN.map(([k,x,y,w,h])=>{const {n,c}=st(k);const v=h>w;return `<g data-r="${esc(k)}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1" fill="${col(k)}" stroke="#15171c" stroke-width=".25" ${k==='Réserve'?'stroke-dasharray="1 .6"':''} class="${norm(k)===norm(rayon)?'sel':''}"/><text x="${x+w/2}" y="${y+h/2-(v?1:.2)}" ${v?`transform="rotate(-90 ${x+w/2} ${y+h/2})"`:''}>${esc(k)}</text><text class="c" x="${x+w/2}" y="${y+h/2+(v?1.6:2.4)}" ${v?`transform="rotate(-90 ${x+w/2} ${y+h/2})"`:''}>${c}/${n}</text></g>`}).join('')}</svg>
-  <div class="legend"><span><i style="background:#e3e3de"></i>pas commencé</span><span><i style="background:#ffd23f"></i>en cours</span><span><i style="background:#7fd3a3"></i>terminé</span><span>Touchez une zone pour y compter</span></div></div>`;
-  $('list').innerHTML=plan+(keys.length?keys.map(k=>{const g=groups.get(k)||[],n=g.length,c=g.filter(x=>x.compte!=null).length,v=g.reduce((t,x)=>t+(x.compte!=null&&x.prix!=null?x.compte*x.prix:0),0);
+  $('list').innerHTML=(keys.length?keys.map(k=>{const g=groups.get(k)||[],n=g.length,c=g.filter(x=>x.compte!=null).length,v=g.reduce((t,x)=>t+(x.compte!=null&&x.prix!=null?x.compte*x.prix:0),0);
     return `<button class="rv" data-r="${esc(k)}"><span class="t"><span>${esc(k)}</span><span>${c} / ${n} comptés</span></span><span class="split">Valeur comptée ${esc(eur(v))}</span><span class="bar"><i style="width:${n?c/n*100:0}%"></i></span></button>`}).join(''):'')
-    +'<p class="note">Choisissez une zone avant de compter : chaque article compté sans zone y est rangé. Le chiffre « 0/0 » veut dire qu’aucun article n’y est encore rangé.</p>';
+    +'<p class="note">Choisissez une zone avant de compter : chaque article compté sans zone y est rangé.</p>';
 }
 
 // ---------- affichage ----------
@@ -246,7 +242,7 @@ $('rayon').value=rayon;
 $('rayon').addEventListener('change',()=>{setRayon($('rayon').value);if(rayon)toast('Rayon : '+rayon)});
 $('rayonX').onclick=()=>setRayon('');
 $('rayonN').onclick=()=>{const L=rayonsList();const i=L.findIndex(r=>norm(r)===norm(rayon));setRayon(L[(i+1)%L.length]);toast('Rayon : '+rayon)};
-$('list').addEventListener('click',e=>{const g=e.target.closest('.plan g');if(g){setRayon(g.dataset.r);document.querySelector('.tabs [data-f=stock]').click();toast('Rayon : '+rayon);return}const r=e.target.closest('.rv');if(r){setRayon(r.dataset.r==='Sans rayon'?'':r.dataset.r);document.querySelector('.tabs [data-f=stock]').click();return}const b=e.target.closest('.item');if(b)openItem(items.find(x=>x.id===b.dataset.id))});
+$('list').addEventListener('click',e=>{const r=e.target.closest('.rv');if(r){setRayon(r.dataset.r==='Sans rayon'?'':r.dataset.r);document.querySelector('.tabs [data-f=stock]').click();return}const b=e.target.closest('.item');if(b)openItem(items.find(x=>x.id===b.dataset.id))});
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;shown=120;document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
 $('q').addEventListener('input',()=>{shown=120;render()});
 
