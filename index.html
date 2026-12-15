@@ -114,8 +114,8 @@ main{padding:14px 16px 90px}
     <button id="bNew">Nouvel article</button>
     <button id="bExp" class="pri">Exporter (Excel)</button>
     <button id="bPdf" class="pri">Rapport PDF</button>
-    <label class="btn">Importer des articles<input type="file" id="imp" accept=".csv,.txt,.xlsx,.xls" class="hide"></label>
-    <label class="btn">Grille fournisseur (prix et gencods)<input type="file" id="impPrix" accept=".csv,.txt,.xlsx,.xls" class="hide"></label>
+    <label class="btn">Importer des articles<input type="file" id="imp" accept=".csv,.txt,.xlsx,.xls,.xlsm,application/vnd.ms-excel.sheet.macroEnabled.12" class="hide"></label>
+    <label class="btn">Grille fournisseur (prix et gencods)<input type="file" id="impPrix" accept=".csv,.txt,.xlsx,.xls,.xlsm,application/vnd.ms-excel.sheet.macroEnabled.12" class="hide"></label>
     <button id="bReset" class="danger">Nouvel inventaire</button>
   </div>
   <p class="note">Les données sont gardées dans ce téléphone. Exportez régulièrement pour avoir une copie.</p>
@@ -147,6 +147,7 @@ main{padding:14px 16px 90px}
 <div class="sheet" id="link"><div class="panel" role="dialog" aria-modal="true">
   <h2>Code inconnu</h2>
   <p style="margin:4px 0 8px">Code <b id="lCode"></b>. Nouvel article ? Créez-le. Article de 2025 sans code ? Cherchez-le pour lui attribuer ce code, une fois pour toutes.</p>
+  <p id="lCat" class="hide" style="margin:0 0 6px"></p>
   <div class="acts" style="margin:0 0 10px"><button id="lNew" class="pri">Créer un nouvel article</button></div>
   <input class="s" id="lq" placeholder="Ou cherchez l’article existant (3 lettres)" autocomplete="off">
   <div id="pick" style="margin-top:8px"></div>
@@ -309,16 +310,23 @@ $('scanForm').onsubmit=e=>{e.preventDefault();handleCode($('q').value)};
 
 // ---------- relier un code inconnu ----------
 let linkCode='';
-function openLink(code){linkCode=code;$('lCode').textContent=code;$('lq').value='';$('pick').innerHTML='';$('link').classList.add('on');pauseScan(true);}
+const pickHtml=l=>l.length?l.map(x=>`<button class="item" data-id="${esc(x.id)}"><span class="n">${esc(x.nom)}</span><span class="qty"><small>${x.theo==null?'':'2025 : '+esc(fr(x.theo))}</small></span><span class="m">${esc([x.ref,x.code,x.four,x.prix!=null?fr(x.prix)+' €':''].filter(Boolean).join(' · '))}</span></button>`).join(''):'<div class="empty">Aucun article trouvé</div>';
+function openLink(code){linkCode=code;$('lCode').textContent=code;$('lq').value='';$('pick').innerHTML='';
+  const c=cat[ck(code)];$('lCat').classList.toggle('hide',!c);
+  if(c){$('lCat').innerHTML=`Dans la grille fournisseur : <b>${esc(c.d)}</b>${c.p?' · '+esc(fr(c.p))+' €':''}<br><small>Les articles qui ressemblent sont en dessous : touchez le bon.</small>`;
+    const g=new Set(toks(c.d.split(' – ')[0]).filter(t=>t.length>1));const sc=items.map(x=>{let n=toks(x.nom).filter(w=>g.has(w)).length;if(n&&c.p&&x.prix>0&&Math.abs(x.prix-c.p)/c.p<=0.15)n+=1.5;return [n,x]}).filter(a=>a[0]>0).sort((a,b)=>b[0]-a[0]).slice(0,8).map(a=>a[1]);
+    if(sc.length)$('pick').innerHTML=pickHtml(sc)}
+  $('link').classList.add('on');pauseScan(true);}
+
 const closeLink=()=>{$('link').classList.remove('on');pauseScan(false)};
 $('lq').addEventListener('input',()=>{const q=norm($('lq').value);if(q.length<2){$('pick').innerHTML='';return}
-  const l=items.filter(x=>norm([x.nom,x.ref,x.four].filter(Boolean).join(' ')).includes(q)).slice(0,30);
-  $('pick').innerHTML=l.length?l.map(x=>`<button class="item" data-id="${esc(x.id)}"><span class="n">${esc(x.nom)}</span><span class="qty"><small>${x.theo==null?'':'2025 : '+esc(fr(x.theo))}</small></span><span class="m">${esc([x.ref,x.code,x.four].filter(Boolean).join(' · '))}</span></button>`).join(''):'<div class="empty">Aucun article trouvé</div>'});
+  const qt=toks(q);const l=items.filter(x=>{const h=norm([x.nom,x.ref,x.four].filter(Boolean).join(' '));return h.includes(q)||(qt.length>1&&qt.every(t=>h.includes(t)))}).slice(0,30);$('lCat').classList.add('hide');
+  $('pick').innerHTML=pickHtml(l)});
 $('pick').addEventListener('click',e=>{const b=e.target.closest('.item');if(!b)return;const x=items.find(y=>y.id===b.dataset.id);
   const it=x.code?{...x,codes:[...(x.codes||[]),linkCode]}:{...x,code:linkCode};
   put(it);$('link').classList.remove('on');toast('Code attribué');
   if($('quick').checked){const n2=setZ(withRayon(it),zone,(czOf(it)[zone]||0)+1);put(n2);toast(`${it.nom} : ${czOf(n2)[zone]} (${ZL[zone]})`);pauseScan(false)}else openItem(items.find(y=>y.id===it.id))});
-$('lNew').onclick=()=>{$('link').classList.remove('on');openNew(linkCode)};
+$('lNew').onclick=()=>{$('link').classList.remove('on');openNew(linkCode);const c=cat[ck(linkCode)];if(c){if(!$('fNom').value)$('fNom').value=c.d;if(c.p&&!$('fPrix').value)$('fPrix').value=String(c.p).replace('.',',')}};
 $('lCancel').onclick=closeLink;
 
 // ---------- caméra ----------
@@ -358,7 +366,7 @@ function parseCSV(t){t=t.replace(/^﻿/,'');const first=t.split(/\r?\n/)[0]||'';
 const COLS={code:['code-barres','code barres','code barre','codebarre','ean','gencod','barcode'],ref:['reference','ref','ref.','code article','sku'],nom:['designation','denomination','nom','libelle','description','produit'],empl:['emplacement','rayon','zone'],four:['fournisseur','marque'],theo:['stock theorique','stock 2025','stock','quantite','qte'],prix:['prix unitaire ht','prix unitaire','prix unit.','prix','pu']};
 $('imp').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;let rows;
-  if(/\.xlsx?$/i.test(f.name)){
+  if(/\.xls[xm]?$/i.test(f.name)){
     if(!window.XLSX){toast('Lecture du fichier Excel…',3000);await new Promise(ok=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s)})}
     if(!window.XLSX){toast('Lecture Excel impossible : enregistrez en CSV',3500);return}
     const wb=XLSX.read(await f.arrayBuffer());rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''}).map(r=>r.map(String));
@@ -375,12 +383,16 @@ $('imp').onchange=async e=>{
 
 // ---------- tarifs fournisseurs ----------
 const key=s=>norm(s).replace(/[^a-z0-9]/g,'');
-const PRIX=['prix net ht','prix net','net ht','net','prix d achat','prix achat','pa ht','pu net','pu ht','prix unitaire ht','prix unitaire','prix ht','tarif ht','tarif','prix'];
+const PRIX=['p u € ht','p u ht','prix net ht','prix net','net ht','net','prix d achat','prix achat','pa ht','pu net','pu ht','prix unitaire ht','prix unitaire','prix ht','tarif ht','tarif','prix'];
 const PV=['prix public ttc','prix public','prix de vente ttc','prix de vente','pv ttc','pvc','ppc','prix ttc'];
 const REFS=['reference fournisseur','ref fournisseur','reference','ref','code article','code produit','article','sku'];
+const DES=['designation article','designation','denomination','libelle article','libelle','description','nom du produit','produit'];
+const STOPW=new Set(['de','du','des','la','le','les','l','d','et','en','pour','a','au','aux','avec','sans','un','une','par']);
+const toks=s=>norm(s).split(/[^a-z0-9]+/).filter(t=>t&&!STOPW.has(t));
+const CATK='inv-catalogue';let cat=(()=>{try{return JSON.parse(localStorage.getItem(CATK)||'{}')}catch(e){return {}}})();
 const EANS=['ean13','ean','gencod','code-barres','code barres','code barre','codebarre','barcode'];
 async function readRows(f){
-  if(/\.xlsx?$/i.test(f.name)){
+  if(/\.xls[xm]?$/i.test(f.name)){
     if(!window.XLSX){toast('Lecture du fichier Excel…',3000);await new Promise(ok=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=ok;document.head.appendChild(s)})}
     if(!window.XLSX)throw new Error('xlsx');
     const wb=XLSX.read(await f.arrayBuffer());return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''}).map(r=>r.map(String));
@@ -391,30 +403,55 @@ const pick=(h,list)=>{for(const w of list){const i=h.findIndex(x=>x===w);if(i>=0
 $('impPrix').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;let rows;
   try{rows=await readRows(f)}catch(err){toast('Fichier illisible : enregistrez-le en CSV',3500);return}
-  let hr=-1,ip=-1,ir=-1,ie=-1,iv=-1;
-  const cols=i=>{const h=rows[i].map(c=>norm(c).replace(/[.'’]/g,' ').replace(/\s+/g,' ').trim());const v=pick(h,PV);const hp=h.map((x,j)=>j===v?'':x);return {p:pick(hp,PRIX),r:pick(h,REFS),c:pick(h,EANS),v}};
-  for(let i=0;i<Math.min(rows.length,25);i++){const k=cols(i);if((k.p>=0||k.v>=0)&&(k.r>=0||k.c>=0)){hr=i;ip=k.p;ir=k.r;ie=k.c;iv=k.v;break}}
-  if(hr<0)for(let i=0;i<Math.min(rows.length,25);i++){const k=cols(i);if(k.r>=0&&k.c>=0){hr=i;ir=k.r;ie=k.c;break}}
-  if(hr<0){toast('Je ne trouve pas les colonnes référence et prix (ou gencod) dans ce fichier',4000);return}
+  const ean=v=>{v=String(v??'').replace(/[\s.]/g,'');if(/^\d+(,0+)?$/.test(v))v=v.replace(/,0+$/,'');else return '';if(v.length<8||v.length>14)return '';return v.length===12?'0'+v:v};
+  // en-têtes : cherchés sur plusieurs lignes (certaines grilles ont 2 lignes de titres)
+  let ip=-1,ir=-1,ie=-1,iv=-1,id=-1,start=-1;const lim=Math.min(rows.length,30);
+  for(let i=0;i<lim;i++){const r=rows[i];
+    if(r.some(c=>/^\d{8,14}$/.test(String(c).trim()))&&(ie>=0||ir>=0||ip>=0||iv>=0)){start=i;break}
+    const h=r.map(c=>norm(c).replace(/[.'’]/g,' ').replace(/\s+/g,' ').trim());const hide=(...js)=>h.map((x,j)=>js.includes(j)?'':x);
+    if(iv<0)iv=pick(h,PV);if(id<0)id=pick(hide(iv),DES);if(ip<0)ip=pick(hide(iv,id).map(x=>/code|qte|quantite|cumul|total/.test(x)?'':x),PRIX);if(ie<0)ie=pick(hide(iv,id,ip),EANS);if(ir<0)ir=pick(hide(iv,id,ip,ie),REFS)}
+  if(start<0)start=rows.findIndex((r,i)=>i>0&&(ip>=0||iv>=0||ie>=0)&&r.filter(c=>num(c)>0).length>=2);
+  if(start<0||(ie<0&&ip<0&&iv<0)){toast('Je ne trouve pas les colonnes gencod ou prix dans ce fichier',4000);return}
   const byKey=new Map();items.forEach(x=>[x.code,x.ref,...(x.codes||[])].filter(Boolean).forEach(k=>{const kk=key(k);if(kk.length>=3&&!byKey.has(kk))byKey.set(kk,x)}));
   const byRef=new Map();items.forEach(x=>[x.ref,x.code&&!/^\d{8,14}$/.test(String(x.code).replace(/\s/g,''))?x.code:''].forEach(k=>{const kk=key(k);if(kk.length>=3&&!byRef.has(kk))byRef.set(kk,x)}));
-  const ean=v=>{v=String(v??'').replace(/[\s.]/g,'');if(/^\d+(,0+)?$/.test(v))v=v.replace(/,0+$/,'');else return '';if(v.length<8||v.length>14)return '';return v.length===12?'0'+v:v};
+  // référence : colonne « réf » si elle existe, sinon n'importe quelle case de la ligne qui correspond à une référence connue
+  const findRef=r=>{if(ir>=0)return byRef.get(key(r[ir]));for(let j=0;j<r.length;j++){if(j===ie||j===ip||j===iv||j===id)continue;const kk=key(r[j]);if(kk.length>=5&&byRef.has(kk))return byRef.get(kk)}};
+  // reconnaissance par le nom : tous les mots de la grille dans le nom de l'article, prix d'achat à 10 % près, un seul candidat
+  const tIdx=new Map();items.forEach(x=>new Set(toks(x.nom)).forEach(t=>{if(!tIdx.has(t))tIdx.set(t,[]);tIdx.get(t).push(x)}));
+  const byName=(d,p)=>{const g=[...new Set(toks(d))];if(!g.length||!(p>0))return null;
+    const c=(tIdx.get(g[0])||[]).filter(x=>{if(!(x.prix>0)||Math.abs(x.prix-p)/p>0.1)return false;const it=new Set(toks(x.nom));return g.every(t=>it.has(t))});return c.length===1?c[0]:null};
   const taken=new Set();items.forEach(x=>[x.code,...(x.codes||[])].filter(Boolean).forEach(k=>taken.add(ck(k))));
-  const upd=[],gen=[];let seen=0;const gotCode=new Set();
-  for(const r of rows.slice(hr+1)){
-    const p=ip>=0?num(r[ip]):null,v=iv>=0?num(r[iv]):null;
-    if(ie>=0&&ir>=0){const e=ean(r[ie]),x=byRef.get(key(r[ir]));
-      if(e&&x&&!taken.has(ck(e))&&!gotCode.has(x.id)){taken.add(ck(e));gotCode.add(x.id);gen.push([x,e])}}
-    if(!(p>0)&&!(v>0))continue;seen++;
-    const x=(ie>=0&&byKey.get(key(r[ie])))||(ir>=0&&byKey.get(key(r[ir])));if(x&&((p>0&&x.prix!==p)||(v>0&&x.pv!==v)))upd.push([x,p>0?p:null,v>0?v:null])}
-  const same=new Set(upd.map(u=>u[0].id)).size,hasPrix=ip>=0||iv>=0;
-  if(!same&&!gen.length){toast(hasPrix?`${seen} lignes lues : aucun prix ni gencod nouveau pour vos articles`:'Aucun gencod nouveau pour vos articles',4000);return}
-  const parts=[];if(hasPrix)parts.push(`${same} articles ont un nouveau prix${ip>=0&&iv>=0?' (achat et vente)':iv>=0?' de vente':' d’achat'}.`);
-  if(gen.length)parts.push(`${gen.length} articles vont recevoir leur gencod (code-barres) : ils seront reconnus directement au scan.`);
-  ask(hasPrix?'Mettre à jour les prix et les gencods ?':'Ajouter les gencods ?',`${rows.length-hr-1} lignes lues dans la grille. ${parts.join(' ')} Les codes déjà attribués ne sont pas changés, et vos comptages restent intacts.`,()=>{
-    upd.forEach(([x,p,v])=>{if(p!=null)x.prix=p;if(v!=null)x.pv=v;x.prixMaj=Date.now()});
-    gen.forEach(([x,e])=>{if(hasCode(x,e))return;if(!x.code)x.code=e;else x.codes=[...(x.codes||[]),e]});
-    save();render();toast([hasPrix?`${same} prix mis à jour`:'',gen.length?`${gen.length} gencods ajoutés`:''].filter(Boolean).join(' · '),3500)});
+  const upd=[],gen=[],nameHits=new Map(),newCat={};let nRows=0,skipP=0,lastD='';const gotCode=new Set();
+  // même gencod sur plusieurs lignes (carton, palette, présentoir) : on garde la ligne la moins chère
+  const minP=new Map();if(ie>=0&&ip>=0)rows.slice(start).forEach(r=>{const e=ean(r[ie]),p=num(r[ip]);if(e&&p>0&&!(minP.get(e)<=p))minP.set(e,p)});
+  for(const r of rows.slice(start)){
+    const p=ip>=0?num(r[ip]):null,v=iv>=0?num(r[iv]):null,e=ie>=0?ean(r[ie]):'';
+    if(!e&&!(p>0)&&!(v>0)){lastD='';continue}
+    if(e&&p>0&&minP.get(e)<p)continue;nRows++;
+    // désignation : 1re ligne de la case ; vide = même produit que la ligne au-dessus (cases fusionnées)
+    let d=id>=0?String(r[id]??'').split('\n')[0].replace(/\s+/g,' ').trim():'';if(d)lastD=d;else d=lastD;
+    const pr=ip>=0?ip:iv>=0?iv:r.length,extra=id>=0?r.slice(id+1,pr).map(c=>String(c).replace(/\s+/g,' ').trim()).filter(c=>c&&c!=='0'&&c!=='P').join(' '):'';
+    if(e&&d)newCat[ck(e)]={d:(d+(extra?' – '+extra:'')).slice(0,90),p:p>0?p:null};
+    let x=(e&&byKey.get(key(e)))||findRef(r),viaName=false;
+    if(!x&&d&&e){x=byName(d,p);viaName=!!x;if(x)nameHits.set(x.id,(nameHits.get(x.id)||0)+1)}
+    if(!x)continue;
+    if(e&&!taken.has(ck(e))&&!gotCode.has(x.id)){taken.add(ck(e));gotCode.add(x.id);gen.push([x,e,viaName])}
+    const far=(a,b)=>a>0&&b>0&&(b/a>1.5||a/b>1.5);if(far(x.prix,p)||far(x.pv,v)){skipP++;continue}
+    if((p>0&&x.prix!==p)||(v>0&&x.pv!==v))upd.push([x,p>0?p:null,v>0?v:null,viaName])}
+  // un même article reconnu par le nom sur plusieurs lignes : doute, on n'y touche pas
+  const amb=i=>(nameHits.get(i)||0)>1;
+  const gen2=gen.filter(g=>!(g[2]&&amb(g[0].id))),upd2=upd.filter(u=>!(u[3]&&amb(u[0].id)));
+  const nCat=Object.keys(newCat).length,same=new Set(upd2.map(u=>u[0].id)).size,byN=gen2.filter(g=>g[2]).length;
+  if(!same&&!gen2.length&&!nCat){toast('Aucun prix ni gencod nouveau pour vos articles',4000);return}
+  const parts=[];if(same)parts.push(`${same} articles ont un nouveau prix${ip>=0&&iv>=0?' (achat et vente)':iv>=0?' de vente':' d’achat'}.`);
+  if(gen2.length)parts.push(`${gen2.length} articles reçoivent leur gencod${byN?` (dont ${byN} reconnus par leur nom et leur prix)`:''} : ils seront reconnus directement au scan.`);
+  if(skipP)parts.push(`${skipP} prix trop différents de l’actuel (autre conditionnement ?) ne sont pas changés.`);
+  if(nCat)parts.push('Pour les autres produits de la grille, si vous scannez un code inconnu, l’appli affichera son nom et vous proposera les articles qui ressemblent.');
+  ask(gen2.length?'Ajouter les gencods ?':'Mettre à jour ?',`${nRows} produits lus dans la grille. ${parts.join(' ')} Les codes déjà attribués ne sont pas changés, et vos comptages restent intacts.`,()=>{
+    upd2.forEach(([x,p,v])=>{if(p!=null)x.prix=p;if(v!=null)x.pv=v;x.prixMaj=Date.now()});
+    gen2.forEach(([x,e])=>{if(hasCode(x,e))return;if(!x.code)x.code=e;else x.codes=[...(x.codes||[]),e]});
+    Object.assign(cat,newCat);try{localStorage.setItem(CATK,JSON.stringify(cat))}catch(err){}
+    save();render();toast([same?`${same} prix mis à jour`:'',gen2.length?`${gen2.length} gencods ajoutés`:'',nCat?`${nCat} produits mémorisés`:''].filter(Boolean).join(' · '),3500)});
 };
 
 // ---------- export ----------
