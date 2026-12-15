@@ -115,7 +115,7 @@ main{padding:14px 16px 90px}
     <button id="bExp" class="pri">Exporter (Excel)</button>
     <button id="bPdf" class="pri">Rapport PDF</button>
     <label class="btn">Importer des articles<input type="file" id="imp" accept=".csv,.txt,.xlsx,.xls" class="hide"></label>
-    <label class="btn">Mettre à jour les prix (tarif fournisseur)<input type="file" id="impPrix" accept=".csv,.txt,.xlsx,.xls" class="hide"></label>
+    <label class="btn">Grille fournisseur (prix et gencods)<input type="file" id="impPrix" accept=".csv,.txt,.xlsx,.xls" class="hide"></label>
     <button id="bReset" class="danger">Nouvel inventaire</button>
   </div>
   <p class="note">Les données sont gardées dans ce téléphone. Exportez régulièrement pour avoir une copie.</p>
@@ -185,7 +185,8 @@ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catc
 const toast=(t,ms=1600)=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),ms)};
 function put(it){it.maj=Date.now();const i=items.findIndex(x=>x.id===it.id);if(i<0)items.push(it);else items[i]=it;save();render()}
 const newId=()=>'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const hasCode=(x,c)=>(x.code&&norm(x.code)===c)||(x.codes||[]).some(k=>norm(k)===c);
+const ck=c=>{c=norm(c).replace(/\s/g,'');return /^\d+$/.test(c)?c.replace(/^0+/,''):c};
+const hasCode=(x,c)=>{c=ck(c);return !!c&&((x.code&&ck(x.code)===c)||(x.codes||[]).some(k=>ck(k)===c))};
 
 // ---------- photos (stockées à part, dans le téléphone) ----------
 let dbp=null;const urls=new Map();
@@ -391,15 +392,29 @@ $('impPrix').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;let rows;
   try{rows=await readRows(f)}catch(err){toast('Fichier illisible : enregistrez-le en CSV',3500);return}
   let hr=-1,ip=-1,ir=-1,ie=-1,iv=-1;
-  for(let i=0;i<Math.min(rows.length,25);i++){const h=rows[i].map(c=>norm(c).replace(/[.'’]/g,' ').replace(/\s+/g,' ').trim());const v=pick(h,PV);const hp=h.map((x,j)=>j===v?'':x);const p=pick(hp,PRIX),r=pick(h,REFS),c=pick(h,EANS);if((p>=0||v>=0)&&(r>=0||c>=0)){hr=i;ip=p;ir=r;ie=c;iv=v;break}}
-  if(hr<0){toast('Je ne trouve pas les colonnes prix et référence dans ce fichier',4000);return}
+  const cols=i=>{const h=rows[i].map(c=>norm(c).replace(/[.'’]/g,' ').replace(/\s+/g,' ').trim());const v=pick(h,PV);const hp=h.map((x,j)=>j===v?'':x);return {p:pick(hp,PRIX),r:pick(h,REFS),c:pick(h,EANS),v}};
+  for(let i=0;i<Math.min(rows.length,25);i++){const k=cols(i);if((k.p>=0||k.v>=0)&&(k.r>=0||k.c>=0)){hr=i;ip=k.p;ir=k.r;ie=k.c;iv=k.v;break}}
+  if(hr<0)for(let i=0;i<Math.min(rows.length,25);i++){const k=cols(i);if(k.r>=0&&k.c>=0){hr=i;ir=k.r;ie=k.c;break}}
+  if(hr<0){toast('Je ne trouve pas les colonnes référence et prix (ou gencod) dans ce fichier',4000);return}
   const byKey=new Map();items.forEach(x=>[x.code,x.ref,...(x.codes||[])].filter(Boolean).forEach(k=>{const kk=key(k);if(kk.length>=3&&!byKey.has(kk))byKey.set(kk,x)}));
-  const upd=[];let seen=0;
-  for(const r of rows.slice(hr+1)){const p=ip>=0?num(r[ip]):null,v=iv>=0?num(r[iv]):null;if(!(p>0)&&!(v>0))continue;seen++;
+  const byRef=new Map();items.forEach(x=>[x.ref,x.code&&!/^\d{8,14}$/.test(String(x.code).replace(/\s/g,''))?x.code:''].forEach(k=>{const kk=key(k);if(kk.length>=3&&!byRef.has(kk))byRef.set(kk,x)}));
+  const ean=v=>{v=String(v??'').replace(/[\s.]/g,'');if(/^\d+(,0+)?$/.test(v))v=v.replace(/,0+$/,'');else return '';if(v.length<8||v.length>14)return '';return v.length===12?'0'+v:v};
+  const taken=new Set();items.forEach(x=>[x.code,...(x.codes||[])].filter(Boolean).forEach(k=>taken.add(ck(k))));
+  const upd=[],gen=[];let seen=0;const gotCode=new Set();
+  for(const r of rows.slice(hr+1)){
+    const p=ip>=0?num(r[ip]):null,v=iv>=0?num(r[iv]):null;
+    if(ie>=0&&ir>=0){const e=ean(r[ie]),x=byRef.get(key(r[ir]));
+      if(e&&x&&!taken.has(ck(e))&&!gotCode.has(x.id)){taken.add(ck(e));gotCode.add(x.id);gen.push([x,e])}}
+    if(!(p>0)&&!(v>0))continue;seen++;
     const x=(ie>=0&&byKey.get(key(r[ie])))||(ir>=0&&byKey.get(key(r[ir])));if(x&&((p>0&&x.prix!==p)||(v>0&&x.pv!==v)))upd.push([x,p>0?p:null,v>0?v:null])}
-  const same=new Set(upd.map(u=>u[0].id)).size;
-  ask('Mettre à jour les prix ?',`${seen} lignes de tarif lues. ${same} articles de l’inventaire ont un nouveau prix${ip>=0&&iv>=0?' (achat et vente)':iv>=0?' de vente':' d’achat'}. Les articles sans code ou référence correspondante ne changent pas.`,()=>{
-    upd.forEach(([x,p,v])=>{if(p!=null)x.prix=p;if(v!=null)x.pv=v;x.prixMaj=Date.now()});save();render();toast(`${same} prix mis à jour`,2500)});
+  const same=new Set(upd.map(u=>u[0].id)).size,hasPrix=ip>=0||iv>=0;
+  if(!same&&!gen.length){toast(hasPrix?`${seen} lignes lues : aucun prix ni gencod nouveau pour vos articles`:'Aucun gencod nouveau pour vos articles',4000);return}
+  const parts=[];if(hasPrix)parts.push(`${same} articles ont un nouveau prix${ip>=0&&iv>=0?' (achat et vente)':iv>=0?' de vente':' d’achat'}.`);
+  if(gen.length)parts.push(`${gen.length} articles vont recevoir leur gencod (code-barres) : ils seront reconnus directement au scan.`);
+  ask(hasPrix?'Mettre à jour les prix et les gencods ?':'Ajouter les gencods ?',`${rows.length-hr-1} lignes lues dans la grille. ${parts.join(' ')} Les codes déjà attribués ne sont pas changés, et vos comptages restent intacts.`,()=>{
+    upd.forEach(([x,p,v])=>{if(p!=null)x.prix=p;if(v!=null)x.pv=v;x.prixMaj=Date.now()});
+    gen.forEach(([x,e])=>{if(hasCode(x,e))return;if(!x.code)x.code=e;else x.codes=[...(x.codes||[]),e]});
+    save();render();toast([hasPrix?`${same} prix mis à jour`:'',gen.length?`${gen.length} gencods ajoutés`:''].filter(Boolean).join(' · '),3500)});
 };
 
 // ---------- export ----------
