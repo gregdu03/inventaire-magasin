@@ -507,8 +507,15 @@ async function unlock(pass){
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(j.i)},key,b(j.c))));
 }
 function askCode(){ask('Code du magasin','Tapez le code reçu pour charger vos articles (une seule fois sur ce téléphone).',async v=>{
-  try{items=await unlock(v);items.forEach(x=>{x.compte=x.compte??null});save();render();toast(`${items.length} articles chargés`)}catch(e){toast('Code incorrect',2500);setTimeout(askCode,800)}},true)}
-load();render();
+  try{items=await unlock(v);items.forEach(x=>{x.compte=x.compte??null});save();render();toast(`${items.length} articles chargés`);applyFix()}catch(e){toast('Code incorrect',2500);setTimeout(askCode,800)}},true)}
+// gencods Ocedis associés à la main (nom d'article chiffré par empreinte) : appliqués une fois, sans toucher aux comptages
+const FIXV='ocedis-1',FIX={"b989c20fd5f1726a":"3760095630397","a27dccd59346e5e5":"3760095630359","ba28f8d10c503b8e":"3760095633350","85b9110405cedf4c":"3760095634432","66454277519c8cb6":"3760095630786","06c484521ca39211":"3760095631073","89f7cff0d816d4ac":"3760095631028","5857dc4efb5cc46f":"3760095631127","efd1270c2e6abff8":"3760095634210","25d7a80e923f06c9":"3760095631363","95acc939b2d0d81e":"3780094188158","46c34f64743842fd":"3760095634814","225c815927189532":"3760095631820","57f94fa6104e9e32":"3760095631974","96cb8f4c2b7c65a5":"3760095637983","f00db6dfeea5eab7":"3760095638003","80f8310ca22215d7":"3760095638263","31642c3075b50412":"3760095638133","d9f276c6a7c977c2":"3760095638553","35690860a9dc12bd":"3760095638423","2ec267ee49af71a8":"3760095636740","48f50e52cbb5038f":"3760095630069","2dcac73bc75718f0":"3760095630618","fcb219d3686787fd":"3760095636689","0e0bc153043b8d26":"3760095631103","aa85bb42cd2695ad":"3760095631356"};
+async function applyFix(){try{if(!items.length||localStorage.getItem('inv-fix')===FIXV||!crypto.subtle)return;
+  const used=new Set();items.forEach(x=>[x.code,...(x.codes||[])].filter(Boolean).forEach(k=>used.add(ck(k))));
+  const byH=new Map();for(const x of items){const b=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(norm(x.nom).split(/\s+/).join(' '))));const h=[...b.slice(0,8)].map(v=>v.toString(16).padStart(2,'0')).join('');byH.set(h,byH.has(h)?null:x)}
+  let n=0;for(const [h,e] of Object.entries(FIX)){const x=byH.get(h);if(!x||used.has(ck(e)))continue;if(!x.code)x.code=e;else x.codes=[...(x.codes||[]),e];used.add(ck(e));n++}
+  localStorage.setItem('inv-fix',FIXV);if(n){save();render();toast(n+' codes-barres Ocedis ajoutés',3000)}}catch(e){}}
+load();render();applyFix();
 if(!items.length)askCode();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
